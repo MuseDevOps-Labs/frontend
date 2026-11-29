@@ -1,7 +1,7 @@
 name: CI/CD — pharma-ui
 
 # Triggers on push to develop / release branches only.
-# PRs → lint, test, security run but no Docker build.
+# PRs → lint, test, security, Docker build/scan; no ECR push or deployment.
 # PROD promotion → promote-prod-pharma-ui.yml (workflow_dispatch)
 
 on:
@@ -17,7 +17,6 @@ on:
         default: "develop"
 
 permissions:
-  id-token: write
   contents: read
   actions: read
   pull-requests: read
@@ -100,14 +99,10 @@ jobs:
           args: >
             -Dsonar.organization=${{ vars.SONAR_ORG }}
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY_FRONTEND }}
-            -Dsonar.sources=src
-            -Dsonar.tests=src
-            -Dsonar.test.inclusions=**/*.test.js,**/*.test.jsx
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
 
       - name: npm audit (HIGH/CRITICAL — fail)
         run: npm audit --audit-level=high
-        continue-on-error: true
 
   # ── 4. Build React App ───────────────────────────────────────────────────
   build:
@@ -135,20 +130,75 @@ jobs:
           name: build-artifact
           path: build/
 
-  # ── 5. Docker Build, Trivy Scan & Push to ECR ────────────────────────────
-  docker-build-push:
-    name: Docker Build & Push
+  # ── 5. Docker Build & Scan ────────────────────────────────────────────────
+  docker-build:
+    name: Docker Build & Scan
     runs-on: ubuntu-latest
     needs: build
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
     outputs:
       image_tag: ${{ steps.tag.outputs.image_tag }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set short image tag
         id: tag
         run: echo "image_tag=sha-${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+
+      - name: Prepare production environment file
+        run: touch .env.production
+
+      - name: Build Docker image
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+        run: |
+          docker build -t pharma-ui:${IMAGE_TAG} .
+
+      - name: Trivy — scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: pharma-ui:${{ steps.tag.outputs.image_tag }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+
+      - name: Save image for ECR push
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+        run: docker save -o pharma-ui-image.tar pharma-ui:${IMAGE_TAG}
+
+      - name: Upload image for ECR push
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: pharma-ui-image
+          path: pharma-ui-image.tar
+          retention-days: 1
+
+  # ── 6. Push to ECR (trusted events only) ─────────────────────────────────
+  docker-push:
+    name: Docker Push to ECR
+    runs-on: ubuntu-latest
+    needs: docker-build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      image_tag: ${{ needs.docker-build.outputs.image_tag }}
+    steps:
+      - name: Download built image
+        uses: actions/download-artifact@v7
+        with:
+          name: pharma-ui-image
+
+      - name: Load Docker image
+        run: docker load -i pharma-ui-image.tar
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v5
@@ -160,32 +210,31 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build Docker image
+      - name: Tag image for ECR
+        env:
+          IMAGE_TAG: ${{ needs.docker-build.outputs.image_tag }}
         run: |
-          docker build \
-            -t ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.image_tag }} \
-            -t ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest .
-
-      - name: Trivy — scan image for vulnerabilities
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.image_tag }}
-          format: sarif
-          output: trivy-results.sarif
-          severity: HIGH,CRITICAL
-          exit-code: "0"
+          docker tag pharma-ui:${IMAGE_TAG} \
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${IMAGE_TAG}
+          docker tag pharma-ui:${IMAGE_TAG} \
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
 
       - name: Push image to ECR
+        env:
+          IMAGE_TAG: ${{ needs.docker-build.outputs.image_tag }}
         run: |
-          docker push ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.image_tag }}
+          docker push ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${IMAGE_TAG}
           docker push ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
 
-  # ── 6. Deploy — DEV (direct push to gitops) ──────────────────────────────
+  # ── 7. Deploy — DEV (direct push to gitops) ──────────────────────────────
   deploy-dev:
     name: Deploy — DEV
-    needs: docker-build-push
+    needs: docker-push
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: dev
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
 
@@ -204,7 +253,7 @@ jobs:
 
       - name: Update image tag — DEV
         env:
-          IMAGE_TAG: ${{ needs.docker-build-push.outputs.image_tag }}
+          IMAGE_TAG: ${{ needs.docker-push.outputs.image_tag }}
         run: |
           yq e ".image.tag = \"${IMAGE_TAG}\"" -i \
             "_gitops/envs/dev/values-pharma-ui.yaml"
