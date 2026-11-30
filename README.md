@@ -1,155 +1,153 @@
-## zen-pharma-frontend
+# ZenPharma – React Frontend Application
 
-React 18 frontend for the Zen Pharma platform. Served via Nginx inside a Docker container and deployed to AWS EKS via GitOps (ArgoCD).
+**React | Docker | Nginx | AWS EKS | GitHub Actions | ArgoCD**
 
-> **Companion repos:**
->
-> - [`zen-infra`](https://github.com/your-github-username/zen-infra) — Terraform for AWS infrastructure (EKS, RDS, ECR, IAM)
-> - [`zen-pharma-backend`](https://github.com/your-github-username/zen-pharma-backend) — Spring Boot microservices
-> - [`zen-gitops`](https://github.com/your-github-username/zen-gitops) — ArgoCD apps + Helm values
+A cloud-native frontend application demonstrating how to build, containerize, secure, and deploy a modern web application using React and modern DevOps and Platform Engineering practices.
 
----
+## Project Overview
 
-## Tech Stack
+ZenPharma is a DevOps portfolio project focused on building and deploying a modern pharmaceutical application frontend.
 
-| Layer           | Technology                                                |
-| --------------- | --------------------------------------------------------- |
-| Framework       | React 18                                                  |
-| Build tool      | Create React App / npm                                    |
-| Web server      | Nginx (serves static build)                               |
-| Container       | Docker (multi-stage: node:20-alpine build → nginx:alpine) |
-| Code quality    | ESLint + Prettier                                         |
-| Testing         | Jest + React Testing Library                              |
-| Static analysis | CodeQL + Semgrep                                          |
-| SCA             | `npm audit`                                               |
-| Image scan      | Trivy                                                     |
-| Image signing   | Cosign (keyless)                                          |
+The application is developed using React 18 and served through Nginx inside a Docker container.
 
----
+The project follows modern CI/CD and GitOps principles to automate application testing, security scanning, container image builds, and deployment to Amazon EKS.
+
+## Architecture
+
+The frontend deployment integrates the following technologies and AWS services:
+
+- **React 18** – Frontend application development.
+- **Docker** – Application containerization.
+- **Nginx** – Production web server.
+- **Amazon ECR** – Container image registry.
+- **Amazon EKS** – Managed Kubernetes infrastructure.
+- **GitHub Actions** – CI/CD automation.
+- **ArgoCD** – GitOps-based application deployment.
+- **AWS IAM** – Identity and access management.
+- **GitHub OIDC** – Secure authentication between GitHub Actions and AWS.
+- **Trivy** – Container vulnerability scanning.
+- **Cosign** – Container image signing.
+
+## Technology Stack
+
+| Technology     | Purpose                           |
+| -------------- | --------------------------------- |
+| React 18       | Frontend development              |
+| JavaScript     | Application programming           |
+| npm            | Package management                |
+| Docker         | Containerization                  |
+| Nginx          | Web server                        |
+| AWS ECR        | Container image registry          |
+| Amazon EKS     | Kubernetes orchestration          |
+| Kubernetes     | Container orchestration           |
+| GitHub Actions | CI/CD automation                  |
+| GitHub OIDC    | AWS authentication                |
+| ArgoCD         | GitOps deployment                 |
+| Terraform      | Infrastructure as Code            |
+| CodeQL         | Static security analysis          |
+| Semgrep        | Security scanning                 |
+| npm audit      | Dependency vulnerability scanning |
+| Trivy          | Container image scanning          |
+| Cosign         | Container image signing           |
+| Jest           | Application testing               |
+| ESLint         | Code quality                      |
 
 ## Repository Structure
 
-```
-zen-pharma-frontend/
-├── public/                  # Static assets
+```text
+frontend/
+├── .github/
+│   └── workflows/
+├── public/
 ├── src/
-│   ├── components/          # Reusable UI components
-│   ├── pages/               # Route-level page components
-│   ├── services/            # API client (axios)
+│   ├── components/
+│   ├── pages/
+│   ├── services/
 │   └── App.jsx
-├── nginx.conf               # Nginx configuration for the container
-├── Dockerfile               # Multi-stage: npm build → nginx serve
-├── sonar-project.properties # SonarCloud configuration
-└── .github/
-    └── workflows/
-        ├── ci.yml                       # Full CI + DEV deploy + QA PR
-        └── _reusable-update-gitops.yml  # Reusable: update zen-gitops image tag
+├── Dockerfile
+├── nginx.conf
+├── .eslintrc.js
+├── package.json
+├── package-lock.json
+└── README.md
 ```
 
----
+## Application Development
 
-## Local Development
+The application is developed using React 18 and npm.
 
-### Prerequisites
+The frontend is organized into reusable components, pages, and services to support maintainability and integration with backend microservices.
 
-- Node.js 20+
-- npm 9+
+## Containerization
 
-### Install and run
+Docker is used to package the frontend application into a production-ready container image.
 
-```bash
-npm install
-npm start          # http://localhost:3000
-```
+The Dockerfile follows a multi-stage build approach:
 
-### Run tests
+1. Build the React application using Node.js.
+2. Generate optimized production files.
+3. Copy the production build into an Nginx image.
+4. Serve the application through Nginx.
 
-```bash
-npm test                          # interactive watch mode
-npm test -- --watchAll=false      # single run (used in CI)
-npm test -- --coverage            # with coverage report
-```
+## CI/CD
 
-### Lint
+GitHub Actions is used to automate the frontend CI/CD workflow.
 
-```bash
-npm run lint
-```
+The pipeline includes:
 
-### Production build
-
-```bash
-npm run build      # outputs to build/
-```
-
----
-
-## Docker
-
-### Build locally
-
-```bash
-docker build -t pharma-ui:local .
-docker run -p 80:80 pharma-ui:local
-# http://localhost:80
-```
-
-### Environment variables (runtime via ConfigMap)
-
-| Variable        | Description            | Example             |
-| --------------- | ---------------------- | ------------------- |
-| `API_BASE_URL`  | Backend API base path  | `/api`              |
-| `AUTH_BASE_URL` | Auth service base path | `/api/auth`         |
-| `ENV`           | Environment name       | `dev`, `qa`, `prod` |
-
-These are injected via the `configmap:` section in `zen-gitops/envs/<env>/values-pharma-ui.yaml` and mounted as a ConfigMap in Kubernetes.
-
----
-
-## CI Pipeline
-
-The `ci.yml` workflow triggers on push to `develop` or `main`:
-
-```
-1. Lint (ESLint)
-2. Test (Jest + coverage)
-3. CodeQL SAST
-4. Semgrep SAST (p/javascript, p/owasp-top-ten)
-5. npm audit (fail on HIGH/CRITICAL)
-6. Docker build (multi-stage, non-root UID 1000)
-7. Trivy image scan (HIGH/CRITICAL)
-8. ECR push → tag: sha-<7chars>
-9. Cosign keyless sign (GitHub OIDC → Fulcio → Rekor)
-10. Update envs/dev/values-pharma-ui.yaml in zen-gitops → ArgoCD auto-syncs dev
-11. Open QA promotion PR in zen-gitops
-```
-
-**Authentication to AWS:** GitHub OIDC — no `AWS_ACCESS_KEY_ID` stored as a secret.
-
-See [`zen-infra/docs/CICD-IMPLEMENTATION.md`](https://github.com/your-github-username/zen-infra/blob/main/docs/CICD-IMPLEMENTATION.md) for full architecture details.
-
----
-
-## Required GitHub Secrets
-
-Set in **Settings → Secrets and variables → Actions**:
-
-| Secret              | Description                                                            |
-| ------------------- | ---------------------------------------------------------------------- |
-| `AWS_ACCOUNT_ID`    | 12-digit AWS account ID                                                |
-| `GITOPS_TOKEN`      | GitHub PAT with `contents: write` on `your-github-username/zen-gitops` |
-| `SEMGREP_APP_TOKEN` | Semgrep Cloud token (optional)                                         |
-
-| Variable      | Value                             |
-| ------------- | --------------------------------- |
-| `GITOPS_REPO` | `your-github-username/zen-gitops` |
-
----
+1. Code quality validation using ESLint.
+2. Application testing using Jest.
+3. Static security analysis using CodeQL.
+4. Security scanning using Semgrep.
+5. Dependency vulnerability scanning using npm audit.
+6. Docker image building.
+7. Container vulnerability scanning using Trivy.
+8. Container image publishing to Amazon ECR.
+9. Container image signing using Cosign.
+10. GitOps configuration updates for development deployment.
+11. QA promotion through GitHub pull requests.
 
 ## Deployment
 
-The frontend is deployed as `pharma-ui` via the shared Helm chart in `zen-gitops/helm-charts/`. Nginx configuration and writable volume mounts (required by `readOnlyRootFilesystem: true`) are managed via the Helm values file.
+The frontend is deployed to Amazon EKS using Docker and Kubernetes.
 
-Ingress routes `/` to the `pharma-ui` service. All `/api/*` requests are routed by Nginx to the backend api-gateway.
+ArgoCD manages application synchronization through a separate GitOps repository.
 
-See [`zen-infra/docs/FULL-DEPLOYMENT-GUIDE.md`](https://github.com/your-github-username/zen-infra/blob/main/docs/FULL-DEPLOYMENT-GUIDE.md) for the complete 4-stage deployment guide.
+The deployment workflow supports multiple environments:
+
+- **Development (DEV)** – Initial application deployment and testing.
+- **Quality Assurance (QA)** – Application validation before production.
+- **Production (PROD)** – Production deployment after promotion approval.
+
+## Security Practices
+
+- GitHub Actions authentication using AWS OIDC.
+- AWS IAM least-privilege principles.
+- Non-root Docker container execution.
+- Dependency vulnerability scanning.
+- Static Application Security Testing (SAST).
+- Container image vulnerability scanning.
+- Container image signing using Cosign.
+- Secure environment configuration using Kubernetes ConfigMaps and secrets.
+
+## Related Repositories
+
+- **[infra](https://github.com/MuseDevOps-Labs/infra)** – AWS infrastructure provisioned using Terraform.
+- **[backend](https://github.com/MuseDevOps-Labs/backend)** – Backend application and microservices.
+- **[gitops](https://github.com/MuseDevOps-Labs/gitops)** – Kubernetes, Helm, and ArgoCD deployment configurations.
+
+## Project Goals
+
+- Develop practical AWS Cloud and DevOps engineering skills.
+- Build and containerize modern frontend applications.
+- Implement automated CI/CD pipelines.
+- Understand Docker and Kubernetes deployment.
+- Automate application delivery using GitOps and ArgoCD.
+- Apply DevSecOps and container security practices.
+- Integrate frontend applications with cloud-native backend services.
+
+## Current Status
+
+This repository is an evolving learning and portfolio project. Frontend development, containerization, CI/CD automation, security scanning, and Kubernetes deployment are developed incrementally.
+
+![ZenPharma Frontend Architecture](images/frontend_architecture.png)
