@@ -8,7 +8,7 @@ import HealthAndSafetyIcon from '@mui/icons-material/HealthAndSafety';
 import { useAuth } from '../context/AuthContext';
 
 const MoleculeIllustration = () => (
-  <svg viewBox="0 0 400 400" style={{ width: '100%', maxWidth: 360, opacity: 0.15 }}>
+  <svg viewBox="0 0 400 400" style={{ width: '100%', maxWidth: 360, opacity: 0.5 }}>
     <circle cx="200" cy="120" r="30" fill="#1B447A" />
     <circle cx="120" cy="220" r="25" fill="#2196F3" />
     <circle cx="280" cy="220" r="25" fill="#2196F3" />
@@ -66,7 +66,7 @@ export default function Login() {
       </Box>
 
       <Grid container sx={{ maxWidth: 900, mx: 'auto', px: 2 }} alignItems="center" spacing={4}>
-        <Grid item xs={12} md={5} sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', alignItems: 'center' }}>
+        <Grid item xs={12} md={5} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           <MoleculeIllustration />
           <Typography variant="h6" color="white" fontWeight={600} textAlign="center" mt={2}>
             Pharmaceutical Excellence
