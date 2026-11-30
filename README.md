@@ -1,6 +1,6 @@
 # ZenPharma – Frontend
 
-![ZenPharma Frontend](docs/images/zenpharma-readme.png)
+![ZenPharma Frontend](./images/frontend_architecture.png)
 
 **React | Docker | Nginx | AWS EKS | Kubernetes | ArgoCD | CI/CD**
 
