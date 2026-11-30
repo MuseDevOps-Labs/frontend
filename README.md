@@ -2,7 +2,7 @@
 
 \*_React 18 | Nginx | Docker | Kubernetes | AWS EKS | ArgoCD_!
 
-![ZenPharma Frontend Architecture](./images/zenpharma_frontend_architecture.png)
+![ZenPharma Frontend Architecture](./images/frontend_architecture.png)
 
 ## Project Overview
 
